@@ -1,18 +1,21 @@
 const url = "/couriers";
 
-const statusEl    = document.querySelector("#status");
-const couriersEl  = document.querySelector("#couriers");
-const zoneFilter   = document.querySelector("#zoneFilter");
-const freeOnly   = document.querySelector("#freeOnly");
+const statusEl = document.querySelector("#status");
+const couriersEl = document.querySelector("#couriers");
+const zoneFilter = document.querySelector("#zoneFilter");
+const freeOnly = document.querySelector("#freeOnly");
 
-const orderZone  = document.querySelector("#orderZone");
-const orderWeight    = document.querySelector("#orderWeight");
-const orderDistance  = document.querySelector("#orderDistance");
-const orderStatus  = document.querySelector("#orderStatus");
+const orderZone = document.querySelector("#orderZone");
+const orderWeight = document.querySelector("#orderWeight");
+const orderDistance = document.querySelector("#orderDistance");
+const orderStatus = document.querySelector("#orderStatus");
 const suitableCouriersEl  = document.querySelector("#suitableCouriers");
+const submitOrderBtn = document.querySelector("#submitOrder");
+const loadingEl = document.querySelector("#loading");
 
 let allCouriers = [];
 let selectedCourierId = null;
+let isSubmitting = false;
 
 async function getCouriers() {
     try {
@@ -30,7 +33,8 @@ async function getCouriers() {
         updateSuitable();
 
         statusEl.textContent = "";
-    } catch (err) {
+    } 
+    catch (err) {
         statusEl.textContent = "Не удалось загрузить курьеров: " + err.message;
         couriersEl.innerHTML = "";
     }
@@ -162,6 +166,8 @@ function renderCouriers(couriers) {
 }
 
 function updateSuitable() {
+    if (isSubmitting) return;
+
     const zone = orderZone.value;
     const weight = parseFloat(orderWeight.value);
     const distance = parseFloat(orderDistance.value);
@@ -261,6 +267,7 @@ function renderSuitable(couriers, weight, distance) {
         radio.name = "courier";
         radio.value = courier.id;
         radio.checked = (courier.id === selectedCourierId);
+        radio.disabled = isSubmitting;
         radio.addEventListener("change", () => {
             selectedCourierId = courier.id;
         });
@@ -279,11 +286,126 @@ function renderSuitable(couriers, weight, distance) {
     });
 }
 
+function setFormDisabled(disabled) {
+    orderZone.disabled = disabled;
+    orderWeight.disabled = disabled;
+    orderDistance.disabled = disabled;
+    submitOrderBtn.disabled = disabled;
+
+    const radios = document.querySelectorAll('input[name="courier"]');
+    radios.forEach(r => {
+        r.disabled = disabled;
+    });
+}
+
+async function submitOrder() {
+    if (isSubmitting) return;
+
+    const zone = orderZone.value;
+    const weight = parseFloat(orderWeight.value);
+    const distance = parseFloat(orderDistance.value);
+
+    if (!selectedCourierId) {
+        orderStatus.textContent = "Сначала выберите подходящего курьера.";
+        return;
+    }
+
+    if (!zone) {
+        orderStatus.textContent = "Выберите район доставки.";
+        return;
+    }
+
+    if (!(Number.isFinite(weight) && weight > 0)) {
+        orderStatus.textContent = "Вес посылки должен быть положительным числом.";
+        return;
+    }
+
+    if (!(Number.isFinite(distance) && distance > 0)) {
+        orderStatus.textContent = "Расстояние должно быть положительным числом.";
+        return;
+    }
+
+    const courier = allCouriers.find(c => c.id === selectedCourierId);
+    if (!courier) {
+        orderStatus.textContent = "Выбранный курьер не найден.";
+        selectedCourierId = null;
+        return;
+    }
+
+    const available = courier.capacity - courier.load;
+    if (!courier.zones.includes(zone) || weight > available) {
+        orderStatus.textContent = "Выбранный курьер не подходит для заказа.";
+        return;
+    }
+
+    const calc = calcDelivery(courier, weight, distance);
+
+    const order = {
+        courierId: courier.id,
+        zone: zone,
+        weight: weight,
+        distance: distance,
+        totalPrice: calc.total,
+        createdAt: new Date().toISOString()
+    };
+
+    isSubmitting = true;
+    loadingEl.textContent = "Отправка заказа...";
+    orderStatus.textContent = "";
+    setFormDisabled(true);
+
+    try {
+        const response = await window.apiFetch("/deliveries", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(order)
+        });
+
+        if (!response.ok) {
+            let errorText = `Ошибка сервера: ${response.status}`;
+
+            try {
+                const errorData = await response.json();
+                if (errorData && errorData.error) {
+                    errorText = errorData.error;
+                }
+            } catch (e) {
+            }
+
+            throw new Error(errorText);
+        }
+
+        await response.json();
+
+        courier.load = courier.load + weight;
+
+        selectedCourierId = null;
+        orderZone.value = "";
+        orderWeight.value = "";
+        orderDistance.value = "";
+
+        suitableCouriersEl.innerHTML = "";
+        applyFilters();
+
+        orderStatus.textContent = "Заказ успешно оформлен.";
+    } catch (err) {
+        orderStatus.textContent = "Ошибка оформления заказа: " + err.message + ". Введённые данные сохранены.";
+    } finally {
+        loadingEl.textContent = "";
+        isSubmitting = false;
+        setFormDisabled(false);
+    }
+}
+
 zoneFilter.addEventListener("change", applyFilters);
 freeOnly.addEventListener("change", applyFilters);
 
 orderZone.addEventListener("change", updateSuitable);
 orderWeight.addEventListener("input", updateSuitable);
 orderDistance.addEventListener("input", updateSuitable);
+
+submitOrderBtn.addEventListener("click", submitOrder);
 
 getCouriers();
