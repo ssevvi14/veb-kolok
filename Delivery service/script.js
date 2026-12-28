@@ -1,4 +1,5 @@
 const url = "/couriers";
+const ORDERS_KEY = "deliveryOrders";
 
 const statusEl = document.querySelector("#status");
 const couriersEl = document.querySelector("#couriers");
@@ -13,9 +14,41 @@ const suitableCouriersEl  = document.querySelector("#suitableCouriers");
 const submitOrderBtn = document.querySelector("#submitOrder");
 const loadingEl = document.querySelector("#loading");
 
+const historyEl = document.querySelector("#history");
+const historyFilterEl = document.querySelector("#historyFilter");
+
 let allCouriers = [];
 let selectedCourierId = null;
 let isSubmitting = false;
+
+function loadOrders() {
+    try {
+        const raw = localStorage.getItem(ORDERS_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed;
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveOrders(orders) {
+    localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
+}
+
+function applyStoredOrders() {
+    const orders = loadOrders();
+    allCouriers.forEach(courier => {
+        let activeWeight = 0;
+        for (const order of orders) {
+            if (order.courierId === courier.id && order.status === "active") {
+                activeWeight = activeWeight + order.weight;
+            }
+        }
+        courier.load = courier.initialLoad + activeWeight;
+    });
+}
 
 async function getCouriers() {
     try {
@@ -25,16 +58,23 @@ async function getCouriers() {
             throw new Error(`Ошибка сервера: ${response.status}`);
         }
 
-        allCouriers = await response.json();
+        const data = await response.json();
+        allCouriers = data;
+
+        for (const courier of allCouriers) {
+            courier.initialLoad = courier.load;
+        }
+
+        applyStoredOrders();
 
         populateZones(allCouriers);
         populateOrderZones(allCouriers);
         applyFilters();
         updateSuitable();
+        renderHistory();
 
         statusEl.textContent = "";
-    } 
-    catch (err) {
+    } catch (err) {
         statusEl.textContent = "Не удалось загрузить курьеров: " + err.message;
         couriersEl.innerHTML = "";
     }
@@ -340,7 +380,7 @@ async function submitOrder() {
 
     const calc = calcDelivery(courier, weight, distance);
 
-    const order = {
+    const orderForApi = {
         courierId: courier.id,
         zone: zone,
         weight: weight,
@@ -360,7 +400,7 @@ async function submitOrder() {
             headers: {
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify(order)
+            body: JSON.stringify(orderForApi)
         });
 
         if (!response.ok) {
@@ -381,6 +421,22 @@ async function submitOrder() {
 
         courier.load = courier.load + weight;
 
+        const newOrder = {
+            id: Date.now() + "-" + Math.random().toString(36).slice(2),
+            courierId: courier.id,
+            courierName: courier.name,
+            zone: zone,
+            weight: weight,
+            distance: distance,
+            totalPrice: calc.total,
+            status: "active",
+            createdAt: orderForApi.createdAt
+        };
+
+        const orders = loadOrders();
+        orders.push(newOrder);
+        saveOrders(orders);
+
         selectedCourierId = null;
         orderZone.value = "";
         orderWeight.value = "";
@@ -388,6 +444,7 @@ async function submitOrder() {
 
         suitableCouriersEl.innerHTML = "";
         applyFilters();
+        renderHistory();
 
         orderStatus.textContent = "Заказ успешно оформлен.";
     } catch (err) {
@@ -399,6 +456,114 @@ async function submitOrder() {
     }
 }
 
+function completeOrder(orderId) {
+    const orders = loadOrders();
+
+    let targetOrder = null;
+    for (const order of orders) {
+        if (order.id === orderId) {
+            targetOrder = order;
+            break;
+        }
+    }
+
+    if (!targetOrder) return;
+    if (targetOrder.status !== "active") return;
+
+    targetOrder.status = "delivered";
+    saveOrders(orders);
+
+    const courier = allCouriers.find(c => c.id === targetOrder.courierId);
+    if (courier) {
+        courier.load = courier.load - targetOrder.weight;
+        if (courier.load < 0) {
+            courier.load = 0;
+        }
+    }
+
+    applyFilters();
+    updateSuitable();
+    renderHistory();
+}
+
+function renderHistory() {
+    historyEl.innerHTML = "";
+
+    const filter = historyFilterEl.value;
+
+    const orders = loadOrders();
+
+    let filtered = [];
+    for (const order of orders) {
+        if (filter === "all") {
+            filtered.push(order);
+        } else if (order.status === filter) {
+            filtered.push(order);
+        }
+    }
+
+    filtered.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    if (filtered.length === 0) {
+        const empty = document.createElement("p");
+        empty.textContent = "Заказов нет.";
+        historyEl.append(empty);
+        return;
+    }
+
+    for (const order of filtered) {
+        const card = document.createElement("div");
+        card.className = "order-card";
+
+        const title = document.createElement("h3");
+        title.textContent = `Заказ ${order.id}`;
+
+        const courierEl = document.createElement("p");
+        courierEl.textContent = `Курьер: ${order.courierName}`;
+
+        const zoneEl = document.createElement("p");
+        zoneEl.textContent = `Район доставки: ${order.zone}`;
+
+        const weightEl = document.createElement("p");
+        weightEl.textContent = `Вес посылки: ${order.weight} кг`;
+
+        const distanceEl = document.createElement("p");
+        distanceEl.textContent = `Расстояние: ${order.distance} км`;
+
+        const priceEl = document.createElement("p");
+        priceEl.textContent = `Стоимость: ${Number(order.totalPrice).toFixed(2)} руб.`;
+
+        const statusEl2 = document.createElement("p");
+        if (order.status === "active") {
+            statusEl2.textContent = "Статус: Активен";
+            statusEl2.style.backgroundColor = "khaki";
+        } else {
+            statusEl2.textContent = "Статус: Доставлен";
+            statusEl2.style.backgroundColor = "lightgreen";
+        }
+
+        const dateEl = document.createElement("p");
+        dateEl.textContent = `Оформлен: ${new Date(order.createdAt).toLocaleString("ru-RU")}`;
+
+        card.append(title, courierEl, zoneEl, weightEl, distanceEl, priceEl, statusEl2, dateEl);
+
+        if (order.status === "active") {
+            const completeBtn = document.createElement("button");
+            completeBtn.type = "button";
+            completeBtn.textContent = "Завершить доставку";
+            completeBtn.addEventListener("click", () => {
+                completeOrder(order.id);
+            });
+            card.append(completeBtn);
+        }
+
+        const line = document.createElement("hr");
+        card.append(line);
+
+        historyEl.append(card);
+    }
+}
+
 zoneFilter.addEventListener("change", applyFilters);
 freeOnly.addEventListener("change", applyFilters);
 
@@ -407,5 +572,7 @@ orderWeight.addEventListener("input", updateSuitable);
 orderDistance.addEventListener("input", updateSuitable);
 
 submitOrderBtn.addEventListener("click", submitOrder);
+
+historyFilterEl.addEventListener("change", renderHistory);
 
 getCouriers();
