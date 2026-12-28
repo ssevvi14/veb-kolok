@@ -10,6 +10,19 @@
     <h1>Служба доставки</h1>
     <h2>Курьеры</h2>
     <p id="status"></p>
+    <div id="filters">
+        <label>
+            Район:
+            <select id="zoneFilter">
+                <option value="">Все районы</option>
+            </select>
+        </label>
+
+        <label>
+            <input type="checkbox" id="freeOnly">
+            Только со свободной грузоподъёмностью
+        </label>
+    </div>
     <div id="couriers"></div>
     <script src="api-08.js"></script> 
 </body>
