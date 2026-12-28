@@ -1,14 +1,14 @@
 const url = "/couriers";
 
-const statusEl  = document.querySelector("#status");
+const statusEl    = document.querySelector("#status");
 const couriersEl  = document.querySelector("#couriers");
-const zoneFilter  = document.querySelector("#zoneFilter");
+const zoneFilter   = document.querySelector("#zoneFilter");
 const freeOnly   = document.querySelector("#freeOnly");
 
-const orderZone   = document.querySelector("#orderZone");
-const orderWeight   = document.querySelector("#orderWeight");
+const orderZone  = document.querySelector("#orderZone");
+const orderWeight    = document.querySelector("#orderWeight");
 const orderDistance  = document.querySelector("#orderDistance");
-const orderStatus   = document.querySelector("#orderStatus");
+const orderStatus  = document.querySelector("#orderStatus");
 const suitableCouriersEl  = document.querySelector("#suitableCouriers");
 
 let allCouriers = [];
@@ -201,21 +201,60 @@ function updateSuitable() {
         selectedCourierId = null;
     }
 
-    renderSuitable(suitable);
+    renderSuitable(suitable, weight, distance);
 }
 
-function renderSuitable(couriers) {
+function getWeightSurchargePercent(weight) {
+    if (weight <= 3) return 0;
+    if (weight <= 5) return 10;
+    if (weight <= 10) return 20;
+    return 35;
+}
+
+function calcDelivery(courier, weight, distance) {
+    const base = distance * courier.rate;
+    const surchargePercent = getWeightSurchargePercent(weight);
+    const surcharge = base * surchargePercent / 100;
+    const extraDistance = distance > 15 ? 200 : 0;
+    const total = base + surcharge + extraDistance;
+
+    return {
+        base: base,
+        surchargePercent: surchargePercent,
+        surcharge: surcharge,
+        extraDistance: extraDistance,
+        total: total
+    };
+}
+
+function renderSuitable(couriers, weight, distance) {
     suitableCouriersEl.innerHTML = "";
 
     const title = document.createElement("p");
     title.textContent = "Подходящие курьеры:";
     suitableCouriersEl.append(title);
 
-    couriers.forEach(courier => {
+    const items = couriers.map(courier => ({
+        courier: courier,
+        calc: calcDelivery(courier, weight, distance)
+    }));
+
+    let minTotal = Infinity;
+    items.forEach(item => {
+        if (item.calc.total < minTotal) {
+            minTotal = item.calc.total;
+        }
+    });
+
+    items.forEach(({ courier, calc }) => {
         const available = courier.capacity - courier.load;
+        const isBest = calc.total === minTotal;
 
         const label = document.createElement("label");
         label.style.display = "block";
+        if (isBest) {
+            label.style.backgroundColor = "lightgreen";
+        }
 
         const radio = document.createElement("input");
         radio.type = "radio";
@@ -227,7 +266,13 @@ function renderSuitable(couriers) {
         });
 
         const text = document.createElement("span");
-        text.textContent = ` ${courier.name} (доступно ${available} кг, ставка ${courier.rate} руб/км)`;
+        const bestMark = isBest ? " [выгодный вариант]" : "";
+        text.textContent =
+            ` ${courier.name} (доступно ${available} кг, ставка ${courier.rate} руб/км) — ` +
+            `базовая: ${calc.base.toFixed(2)} руб., ` +
+            `наценка: ${calc.surchargePercent}% (${calc.surcharge.toFixed(2)} руб.), ` +
+            `доплата за расстояние: ${calc.extraDistance.toFixed(2)} руб., ` +
+            `итого: ${calc.total.toFixed(2)} руб.${bestMark}`;
 
         label.append(radio, text);
         suitableCouriersEl.append(label);
