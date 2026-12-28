@@ -1,11 +1,18 @@
 const url = "/couriers";
 
-const statusEl   = document.querySelector("#status");
-const couriersEl = document.querySelector("#couriers");
-const zoneFilter = document.querySelector("#zoneFilter");
+const statusEl  = document.querySelector("#status");
+const couriersEl  = document.querySelector("#couriers");
+const zoneFilter  = document.querySelector("#zoneFilter");
 const freeOnly   = document.querySelector("#freeOnly");
 
+const orderZone   = document.querySelector("#orderZone");
+const orderWeight   = document.querySelector("#orderWeight");
+const orderDistance  = document.querySelector("#orderDistance");
+const orderStatus   = document.querySelector("#orderStatus");
+const suitableCouriersEl  = document.querySelector("#suitableCouriers");
+
 let allCouriers = [];
+let selectedCourierId = null;
 
 async function getCouriers() {
     try {
@@ -18,7 +25,9 @@ async function getCouriers() {
         allCouriers = await response.json();
 
         populateZones(allCouriers);
+        populateOrderZones(allCouriers);
         applyFilters();
+        updateSuitable();
 
         statusEl.textContent = "";
     } catch (err) {
@@ -51,6 +60,33 @@ function populateZones(couriers) {
 
     if (zonesArray.includes(current)) {
         zoneFilter.value = current;
+    }
+}
+
+function populateOrderZones(couriers) {
+    const zones = new Set();
+    for (const c of couriers) {
+        for (const z of c.zones) {
+            zones.add(z);
+        }
+    }
+
+    const current = orderZone.value;
+
+    const zonesArray = Array.from(zones);
+    zonesArray.sort();
+
+    orderZone.innerHTML = '<option value="">Выберите район</option>';
+
+    for (const zone of zonesArray) {
+        const opt = document.createElement("option");
+        opt.value = zone;
+        opt.textContent = zone;
+        orderZone.append(opt);
+    }
+
+    if (zonesArray.includes(current)) {
+        orderZone.value = current;
     }
 }
 
@@ -125,7 +161,84 @@ function renderCouriers(couriers) {
     });
 }
 
+function updateSuitable() {
+    const zone = orderZone.value;
+    const weight = parseFloat(orderWeight.value);
+    const distance = parseFloat(orderDistance.value);
+
+    suitableCouriersEl.innerHTML = "";
+    orderStatus.textContent = "";
+
+    if (!zone) {
+        orderStatus.textContent = "Выберите район доставки.";
+        selectedCourierId = null;
+        return;
+    }
+
+    if (!(Number.isFinite(weight) && weight > 0)) {
+        orderStatus.textContent = "Вес посылки должен быть положительным числом.";
+        selectedCourierId = null;
+        return;
+    }
+
+    if (!(Number.isFinite(distance) && distance > 0)) {
+        orderStatus.textContent = "Расстояние должно быть положительным числом.";
+        selectedCourierId = null;
+        return;
+    }
+
+    const suitable = allCouriers.filter(c =>
+        c.zones.includes(zone) && weight <= (c.capacity - c.load)
+    );
+
+    if (suitable.length === 0) {
+        orderStatus.textContent = "Нет подходящих курьеров для выбранных условий.";
+        selectedCourierId = null;
+        return;
+    }
+
+    if (!suitable.some(c => c.id === selectedCourierId)) {
+        selectedCourierId = null;
+    }
+
+    renderSuitable(suitable);
+}
+
+function renderSuitable(couriers) {
+    suitableCouriersEl.innerHTML = "";
+
+    const title = document.createElement("p");
+    title.textContent = "Подходящие курьеры:";
+    suitableCouriersEl.append(title);
+
+    couriers.forEach(courier => {
+        const available = courier.capacity - courier.load;
+
+        const label = document.createElement("label");
+        label.style.display = "block";
+
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "courier";
+        radio.value = courier.id;
+        radio.checked = (courier.id === selectedCourierId);
+        radio.addEventListener("change", () => {
+            selectedCourierId = courier.id;
+        });
+
+        const text = document.createElement("span");
+        text.textContent = ` ${courier.name} (доступно ${available} кг, ставка ${courier.rate} руб/км)`;
+
+        label.append(radio, text);
+        suitableCouriersEl.append(label);
+    });
+}
+
 zoneFilter.addEventListener("change", applyFilters);
 freeOnly.addEventListener("change", applyFilters);
+
+orderZone.addEventListener("change", updateSuitable);
+orderWeight.addEventListener("input", updateSuitable);
+orderDistance.addEventListener("input", updateSuitable);
 
 getCouriers();

@@ -24,6 +24,31 @@
         </label>
     </div>
     <div id="couriers"></div>
+    
+    <h2>Оформление заказа</h2>
+
+    <div id="orderForm">
+        <label>
+            Район доставки:
+            <select id="orderZone">
+                <option value="">Выберите район</option>
+            </select>
+        </label>
+
+        <label>
+            Вес посылки (кг):
+            <input type="number" id="orderWeight" min="0" step="0.1">
+        </label>
+
+        <label>
+            Расстояние (км):
+            <input type="number" id="orderDistance" min="0" step="0.1">
+        </label>
+
+        <p id="orderStatus"></p>
+        <div id="suitableCouriers"></div>
+    </div>
+
     <script src="api-08.js"></script> 
 </body>
 </html>
